@@ -1,0 +1,45 @@
+# Build artifacts
+build/
+cmake-build-*/
+*.o
+*.a
+*.so
+magnetosphere_sim
+
+# Simulation output files
+output_step*.bin
+*.png
+*.gif
+energy_timeseries.png
+snap_*.png
+animation.gif
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# CUDA
+*.ptx
+*.cubin
+*.fatbin
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+install_manifest.txt
+CTestTestfile.cmake
