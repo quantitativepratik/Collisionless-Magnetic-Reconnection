@@ -468,24 +468,6 @@ With the CUDA sparse solver (`sparse_solver.cuh`) on a single A100 GPU per node:
 
 ---
 
-## Known Limitations & Future Work
-
-**Current limitations:**
-- 2-D simulation in the x-y plane; no variation in z (out-of-plane structures such as flux ropes are suppressed)
-- Massless electron approximation (generalised Ohm's law without electron inertia)
-- Fixed grid without adaptive mesh refinement at the X-point
-- Resistivity not included (purely Hall-MHD; no explicit η∇²B term)
-
-**Planned extensions:**
-1. CUDA kernels for structured stencil operations (`updateIonFluid`, `computeStaggeredCurl`)
-2. ILU(0) preconditioner for the BiCGSTAB solver (10× fewer iterations)
-3. Electron pressure evolution equation (two-temperature model)
-4. Electron inertia term for sub-ion-scale reconnection physics
-5. 2.5-D extension (full 3-D fields, 2-D spatial variation)
-6. Adaptive mesh refinement around the current sheet using p4est
-
----
-
 ## References
 
 1. **Birn, J. et al.** (2001). Geospace Environmental Modeling (GEM) Magnetic Reconnection Challenge. *J. Geophys. Res.*, 106(A3), 3715–3719.
