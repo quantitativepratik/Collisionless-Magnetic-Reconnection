@@ -1,42 +1,4 @@
-/**
- * sparse_solver.cuh / sparse_solver.cpp
- *
- * Drop-in replacement for solvePoissonMultigridMPI().
- *
- * Strategy
- * ─────────
- * 1.  Build the 5-point Laplacian as a CSR sparse matrix on the CPU.
- * 2.  If CUDA is available: upload to GPU, solve with cuSPARSE BiCGSTAB
- *     + incomplete-Cholesky (IC0) preconditioner via cuSOLVER.
- *     If not: fall back to a CPU BiCGSTAB with diagonal preconditioner,
- *     parallelised with OpenMP.
- * 3.  Return the solution in the same 2-D ghost-padded layout expected
- *     by the rest of the simulation.
- *
- * Why BiCGSTAB instead of keeping the multigrid?
- * ───────────────────────────────────────────────
- * • Your multigrid uses Jacobi / Gauss-Seidel smoothers which converge
- *   slowly for large problems (spectral radius ≈ 1 − O(h²)).
- * • BiCGSTAB + IC0 typically converges in O(√N) iterations for Poisson,
- *   each of which is a sparse matrix-vector product — perfectly suited to
- *   GPU SIMT parallelism.
- * • The multigrid infrastructure (restrict / prolongate) is kept below
- *   as an AMG preconditioner option for very large grids.
- *
- * Build with CUDA:
- *   nvcc -O3 -std=c++17 -arch=sm_80 \
- *        -lcusparse -lcusolver -lcublas \
- *        sparse_solver.cu -c -o sparse_solver.o
- *
- * Build CPU-only (OpenMP):
- *   g++ -O3 -std=c++17 -fopenmp \
- *       -DUSE_CPU_ONLY \
- *       sparse_solver.cpp -c -o sparse_solver.o
- *
- * Integration into magnetosphere_sim_fixed.cpp:
- *   Replace all calls to solvePoissonMultigridMPI(rhs, ...) with
- *   solvePoissonSparse(rhs, local_NX, local_NY, rank).
- */
+
 
 #pragma once
 
@@ -53,7 +15,7 @@
   #include <omp.h>
 #endif
 
-// ── Compile-time GPU toggle ──────────────────────────────────────────────────
+
 #ifndef USE_CPU_ONLY
   #ifdef __CUDACC__
     #define HAVE_CUDA 1
@@ -73,9 +35,7 @@
   #define GHOST_CELLS 2
 #endif
 
-// ════════════════════════════════════════════════════════════════════════════
 //  CSR sparse matrix (host-side)
-// ════════════════════════════════════════════════════════════════════════════
 struct CSRMatrix {
     int    rows;       // number of equations
     int    cols;
@@ -87,21 +47,6 @@ struct CSRMatrix {
     CSRMatrix() : rows(0), cols(0), nnz(0) {}
 };
 
-// ════════════════════════════════════════════════════════════════════════════
-//  Build 5-point Laplacian in CSR format
-//
-//  Interior indices are mapped row-major:
-//    k(i,j) = (i - GC) * sub_NY + (j - GC)
-//  where sub_NX = local_NX - 2*GC, sub_NY = local_NY - 2*GC.
-//
-//  Boundary conditions:
-//    Dirichlet φ = 0 at domain edges  (for divergence cleaning this is
-//    fine; a non-zero mean is absorbed into the particular solution).
-//
-//  The stencil is:
-//    -φ(i-1,j) - φ(i+1,j) - φ(i,j-1) - φ(i,j+1) + 4φ(i,j) = h²·rhs(i,j)
-//  (DX = DY = h assumed; generalise trivially for DX≠DY)
-// ════════════════════════════════════════════════════════════════════════════
 inline CSRMatrix buildLaplacianCSR(
     int local_NX, int local_NY,
     double DX, double DY)
@@ -168,16 +113,7 @@ inline CSRMatrix buildLaplacianCSR(
     return A;
 }
 
-// ════════════════════════════════════════════════════════════════════════════
-//  CPU BiCGSTAB solver with diagonal (Jacobi) preconditioner
-//  Parallelised with OpenMP.
-//
-//  Solves A·x = b using the stabilised bi-conjugate gradient method.
-//  Diagonal preconditioner M = diag(A).
-//
-//  Convergence: typically O(√N) iterations for Poisson on smooth grids.
-//  For production use, replace the diagonal preconditioner with ILU(0).
-// ════════════════════════════════════════════════════════════════════════════
+
 inline std::vector<double> bicgstab_cpu(
     const CSRMatrix& A,
     const std::vector<double>& b,
@@ -298,10 +234,7 @@ inline std::vector<double> bicgstab_cpu(
     return x;
 }
 
-// ════════════════════════════════════════════════════════════════════════════
-//  CUDA BiCGSTAB using cuSPARSE + cuSOLVER
-//  Compiled only when HAVE_CUDA == 1
-// ════════════════════════════════════════════════════════════════════════════
+
 #if HAVE_CUDA
 
 // CUDA error-checking macros
@@ -395,15 +328,7 @@ struct CudaHandles {
 static CudaHandles   g_handles;
 static GPUSparseMatrix g_gpu_A;
 
-/**
- * GPU BiCGSTAB with diagonal preconditioning.
- *
- * Each SpMV is one cusparseSpMV call.
- * Dot products and vector updates use cuBLAS DNRM2 / DDOT / DAXPY.
- *
- * For a production system replace the diagonal preconditioner with
- * cusolverspIcsChol (incomplete Cholesky) or an AMG from AmgX.
- */
+
 std::vector<double> bicgstab_gpu(
     const CSRMatrix&         h_A,
     const std::vector<double>& h_b,
@@ -588,12 +513,7 @@ std::vector<double> bicgstab_gpu(
 }
 #endif // HAVE_CUDA
 
-// ════════════════════════════════════════════════════════════════════════════
-//  Public interface: drop-in replacement for solvePoissonMultigridMPI()
-//
-//  Input:  rhs[local_NX][local_NY+2*GC]   (ghost-padded, interior values set)
-//  Output: same layout with solution in interior
-// ════════════════════════════════════════════════════════════════════════════
+
 inline std::vector<std::vector<double>> solvePoissonSparse(
     const std::vector<std::vector<double>>& rhs,
     int local_NX, int local_NY,
@@ -647,9 +567,6 @@ inline std::vector<std::vector<double>> solvePoissonSparse(
     return sol;
 }
 
-// ════════════════════════════════════════════════════════════════════════════
-//  Benchmark helper — call once at startup to select fastest solver path
-// ════════════════════════════════════════════════════════════════════════════
 inline void benchmarkSolvers(int local_NX, int local_NY, int rank) {
     const int GC = GHOST_CELLS;
     std::vector<std::vector<double>> rhs(
